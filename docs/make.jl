@@ -9,6 +9,7 @@ makedocs(;
     format=Documenter.HTML(; prettyurls=get(ENV, "CI", nothing) == "true"), # easier local build
     pages=[
         "Home" => "index.md",
+        "Kelvin bulk time-step limit" => "kelvin_time_step.md",
         # "User Guide" => Any[
         #     "GeoUnit" => "man/geounit.md",
         #     "Nondimensionalization" => "man/nondimensionalize.md",

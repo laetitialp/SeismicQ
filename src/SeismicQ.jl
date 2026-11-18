@@ -3,6 +3,7 @@ module SeismicQ
 include("Sources.jl")
 export Ricker,ExplosiveX,ExplosiveY,Gaussian, 
        DoubleCoupleX, DoubleCoupleY, RotationalX, RotationalY   
+export Sine, BandLimitedWhiteNoise
 
 include("Rheology.jl")
 export θs, χs, ηs, θb, χb, ηb

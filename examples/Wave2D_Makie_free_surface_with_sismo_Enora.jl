@@ -1,23 +1,27 @@
-using SeismicQ, FastBroadcast, GLMakie, Printf, Colors, ColorSchemes, MathTeXEngine
-Makie.update_theme!(fonts = (regular = texfont(), bold = texfont(:bold), italic = texfont(:italic)))
+using SeismicQ, FastBroadcast, Printf, LaTeXStrings, Random
+if !("--no-plot" in ARGS)
+    using GLMakie, Colors, ColorSchemes, MathTeXEngine
+    Makie.update_theme!(fonts = (regular = texfont(), bold = texfont(:bold), italic = texfont(:italic)))
+end
 
-function MainSource()
-    visu     = true
-    printfig = true  # print figures to disk
+function MainSource(; Source=:Ricker, DevRheo=:Elastic, VolRheo=:Elastic,
+                    facS=(E=0.0,R=0.0,D=1.0), θ=π/4, Nc=(x=800,y=200),
+                    Nt=3001, visu=!("--no-plot" in ARGS), printfig=visu, rng=Xoshiro(42))
     path     = "./runs/"
-    juliadivcmap    = zeros(RGB{Float64}, 5)
-    juliadivcmap[1] = RGBA{Float64}(0/255,150/255,0/255, 1.)  
-    juliadivcmap[2] = RGBA{Float64}(0/255,0/255,200/255, 1.)  
-    juliadivcmap[3] = RGBA{Float64}(255/255,255/255,255/255, 1.) 
-    juliadivcmap[4] = RGBA{Float64}(150/255,0/255,150/255, 1.) 
-    juliadivcmap[5] = RGBA{Float64}(200/255,0/255,0/255, 1.)
-    wave_colors     = cgrad(juliadivcmap, length(juliadivcmap), categorical=false, rev=false)
-    
+    if visu
+        juliadivcmap    = zeros(RGB{Float64}, 5)
+        juliadivcmap[1] = RGBA{Float64}(0/255,150/255,0/255, 1.)
+        juliadivcmap[2] = RGBA{Float64}(0/255,0/255,200/255, 1.)
+        juliadivcmap[3] = RGBA{Float64}(255/255,255/255,255/255, 1.)
+        juliadivcmap[4] = RGBA{Float64}(150/255,0/255,150/255, 1.)
+        juliadivcmap[5] = RGBA{Float64}(200/255,0/255,0/255, 1.)
+        wave_colors     = cgrad(juliadivcmap, length(juliadivcmap), categorical=false, rev=false)
+    end
+
     # Spatial extent
     l  = (x = 200, y = 50)
 
     # Discretization
-    Nc  = (x = 800, y = 200) 
     Δ   = (x = l.x/Nc.x, y = l.y/Nc.y, z=1.0)
     X   = (v = (x= LinRange(0,l.x,Nc.x+1)             , y= LinRange(0,l.y,Nc.y+1)),
            c = (x= LinRange(0-Δ.x/2,l.x+Δ.x/2,Nc.x+2) , y= LinRange(0-Δ.y/2,l.y+Δ.y/2,Nc.y+2)),
@@ -39,36 +43,25 @@ function MainSource()
    t₀   = 1.5/𝑓₀
     x₀   = 0.35*l.x
     y₀   = 0.7*l.y
-    θ    = π/4
-    facS = (E=1.0,R=0.0,D=0.0) #Explosive Rotational Double couple component 
 #### visco elastic   
     De_s    = 1e-2 # Shear Deborah number
     ηₘ₀     = De_s*G₀ / 𝑓₀
     Fb_b    = 1e-2 # Bulk Fatboy number
     ηₖ₀     = Fb_b*K₀ / 𝑓₀
-   # DevRheo = :MaxwellVE #:Elastic or :MaxwellVE
-   # VolRheo = :KelvinVE  #:Elastic or :KelvinVE 
-    
-    DevRheo = :Elastic #or :MaxwellVE
-    VolRheo = :Elastic #or :KelvinVE 
-
     # Time domain
-    c_eff = sqrt((K₀*(1+Fb_b)+4/3*G₀)/ρ₀) 
-    Δt    = min(1e10, 0.1*Δ.x/c_eff, 0.1*Δ.y/c_eff ) # Courant criteria from wavespeed
-    Nt    = 3001
+    c_eff = sqrt((K₀*(1+Fb_b)+4/3*G₀)/ρ₀)
+    Δt    = min(0.1*Δ.x/c_eff, 0.1*Δ.y/c_eff)
+    if VolRheo == :KelvinVE
+        Δt = min(Δt, 0.8*SeismicQ.WaveTimeStep(ρ₀,K₀,G₀,ηₖ₀,Δ.x,Δ.y))
+    end
     Nout  = 100
     t     = -t₀
-
-  
-
-   # y₀   = l.y-Δ.y
-   # src  = (i=Int((Nc.x/2)+1),j=Int((Nc.y)))
-   
-
+    time  = range(t+Δt; step=Δt, length=Nt)
+    signal = SeismicQ.SourceTimeFunction(Source,time,t₀,𝑓₀; rng)
 
     # Parameters for Sismo.
     Noutsismo       = 10
-    Ntsismo         = Int((Nt-1)/Noutsismo)
+    Ntsismo         = div(Nt,Noutsismo)
     Xs              = LinRange(0,l.x,Nc.x+1)*ones(1,Ntsismo)   # x_coordinates [m]
     Ns              = size(Xs,1)
     velocity_matrix = (x = zeros(Ns, Ntsismo), y=zeros(Ns, Ntsismo), z=zeros(Ns, Ntsismo)) 
@@ -110,9 +103,7 @@ function MainSource()
     bc_filt_V   = (v=Cerjean2D(X.v,Lbc,l,Δ),c=Cerjean2D(X.c,Lbc,l,Δ))
     bc_filt_tau = (i=Cerjean2D(X.i,Lbc,l,Δ),j=Cerjean2D(X.j,Lbc,l,Δ))
 
-    # Compute Ricker function with 2D spatial support
-    #f_ext = (v=zeros(szv)  , c=zeros(szc))
-
+    # Spatial source components on the v and c meshes
     f_ext = (
     v = (x=zeros(szv), y=zeros(szv), z=zeros(szv)),
     c = (x=zeros(szc), y=zeros(szc), z=zeros(szc)))
@@ -121,6 +112,19 @@ function MainSource()
     yc2d   = ones(size( X.c.x)) * X.c.y'
     xv2d   = X.v.x * ones(size( X.v.y))'
     yv2d   = ones(size( X.v.x)) * X.v.y'
+
+    @.. f_ext.c.x = ρ.c*(facS.E*ExplosiveX(xc2d, x₀, yc2d, y₀, σ₀)
+                    + facS.D*DoubleCoupleX(xc2d, x₀, yc2d, y₀, σ₀, θ)
+                    + facS.R*RotationalX(xc2d, x₀, yc2d, y₀, σ₀, θ))
+    @.. f_ext.c.y = ρ.c*(facS.E*ExplosiveY(xc2d, x₀, yc2d, y₀, σ₀)
+                    + facS.D*DoubleCoupleY(xc2d, x₀, yc2d, y₀, σ₀, θ)
+                    + facS.R*RotationalY(xc2d, x₀, yc2d, y₀, σ₀, θ))
+    @.. f_ext.v.x = ρ.v*(facS.E*ExplosiveX(xv2d, x₀, yv2d, y₀, σ₀)
+                    + facS.D*DoubleCoupleX(xv2d, x₀, yv2d, y₀, σ₀, θ)
+                    + facS.R*RotationalX(xv2d, x₀, yv2d, y₀, σ₀, θ))
+    @.. f_ext.v.y = ρ.v*(facS.E*ExplosiveY(xv2d, x₀, yv2d, y₀, σ₀)
+                    + facS.D*DoubleCoupleY(xv2d, x₀, yv2d, y₀, σ₀, θ)
+                    + facS.R*RotationalY(xv2d, x₀, yv2d, y₀, σ₀, θ))
 
     # Select deviatoric rheology
     if DevRheo == :Elastic
@@ -172,32 +176,9 @@ function MainSource()
         τ0.j.zz .= τ.j.zz
         τ0.j.yz .= τ.j.yz 
         
-        # 2D Ricker with spatial support
-        #@.. f_ext.c = ρ.c*Ricker.( xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀)
-        #@.. f_ext.v = ρ.v*Ricker.( xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀)
+        # Time function common to both meshes and all source components
+        a = signal[it]
 
-        # --------------------------------------
-        # Explosive source on c mesh
-        # --------------------------------------
-        @.. f_ext.c.x = ρ.c *facS.E*ExplosiveX(xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀)
-        @.. f_ext.c.y = ρ.c *facS.E*ExplosiveY(xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀)
-        @.. f_ext.c.x += ρ.c * facS.D*DoubleCoupleX(xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀,θ) 
-        @.. f_ext.c.y += ρ.c * facS.D*DoubleCoupleY(xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀,θ)
-        @.. f_ext.c.x += ρ.c * facS.R*RotationalX(xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀,θ) 
-        @.. f_ext.c.y += ρ.c * facS.R*RotationalY(xc2d, x₀, yc2d, y₀, t, t₀, 𝑓₀, σ₀,θ)
-        @.. f_ext.c.z = 0.0
-
-        # --------------------------------------
-        # Explosive source on v mesh
-        # --------------------------------------
-        @.. f_ext.v.x = ρ.v * facS.E*ExplosiveX(xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀)
-        @.. f_ext.v.y = ρ.v * facS.E*ExplosiveY(xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀)
-        @.. f_ext.v.x += ρ.v * facS.D*DoubleCoupleX(xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀,θ) 
-        @.. f_ext.v.y += ρ.v * facS.D*DoubleCoupleY(xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀,θ)
-        @.. f_ext.v.x += ρ.v * facS.R*RotationalX(xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀,θ) 
-        @.. f_ext.v.y += ρ.v * facS.R*RotationalY(xv2d, x₀, yv2d, y₀, t, t₀, 𝑓₀, σ₀,θ)
-        @.. f_ext.v.z = 0.0
-        
         # Inherited pressure (remove the instantaneous viscous contribution )
        
         @.. P0.i = P0.i + χb(voli...)*∇V.i 
@@ -323,27 +304,27 @@ function MainSource()
                                     + (τ.i.xy[2:end-1,3:end-1]-τ.i.xy[2:end-1,2:end-2])/Δ.y 
                                     - (P.j[3:end-1,2:end-1]-P.j[2:end-2,2:end-1])/Δ.x 
                                     #- facS.v.x*f_ext.v[2:end-1,2:end-1]))
-                                    - f_ext.v.x[2:end-1,2:end-1]))
+                                    - a*f_ext.v.x[2:end-1,2:end-1]))
         @.. V.c.x[2:end-1,2:end-1] = (V.c.x[2:end-1,2:end-1] 
                                     + Δt/ρ.c[2:end-1,2:end-1]
                                     *((τ.i.xx[2:end,2:end-1]-τ.i.xx[1:end-1,2:end-1])/Δ.x
                                     + (τ.j.xy[2:end-1,2:end]-τ.j.xy[2:end-1,1:end-1])/Δ.y
                                     - (P.i[2:end,2:end-1]-P.i[1:end-1,2:end-1])/Δ.x 
-                                    - f_ext.c.x[2:end-1,2:end-1]))                            
+                                    - a*f_ext.c.x[2:end-1,2:end-1]))
 
         @.. V.v.y[2:end-1,2:end-1] = (V.v.y[2:end-1,2:end-1] 
                                     + Δt/ρ.v[2:end-1,2:end-1]
                                     *((τ.j.xy[3:end-1,2:end-1]-τ.j.xy[2:end-2,2:end-1])/Δ.x
                                     + (τ.i.yy[2:end-1,3:end-1]-τ.i.yy[2:end-1,2:end-2])/Δ.y 
                                     - (P.i[2:end-1,3:end-1]-P.i[2:end-1,2:end-2])/Δ.y 
-                                    - f_ext.v.y[2:end-1,2:end-1]))
+                                    - a*f_ext.v.y[2:end-1,2:end-1]))
         
         @.. V.c.y[2:end-1,2:end-1] = (V.c.y[2:end-1,2:end-1] 
                                     + Δt/ρ.c[2:end-1,2:end-1]
                                     *((τ.i.xy[2:end,2:end-1]-τ.i.xy[1:end-1,2:end-1])/Δ.x
                                     + (τ.j.yy[2:end-1,2:end]-τ.j.yy[2:end-1,1:end-1])/Δ.y 
                                     - (P.j[2:end-1,2:end]-P.j[2:end-1,1:end-1])/Δ.y 
-                                    - f_ext.c.y[2:end-1,2:end-1]))   
+                                    - a*f_ext.c.y[2:end-1,2:end-1]))
 
         # the two terms in dPdz and dtauzzdz  cancel in linear elastic case ... but i am not sure with other rheologies so I have left them 
         @.. V.v.z[2:end-1,2:end-1] = (V.v.z[2:end-1,2:end-1] 
@@ -394,6 +375,11 @@ V.c.y[:,end] .= -V.c.y[:,end-1]
         @..  τ.j.xz = τ.j.xz *  bc_filt_tau.j
         @..  τ.j.yz = τ.j.yz *  bc_filt_tau.j
 
+        if VolRheo == :KelvinVE
+            @.. ∇V.i = ∇V.i * bc_filt_tau.i
+            @.. ∇V.j = ∇V.j * bc_filt_tau.j
+        end
+
         # Visualisation
         if mod(it, Nout)==0 && visu==true
 
@@ -425,46 +411,31 @@ V.c.y[:,end] .= -V.c.y[:,end-1]
             sleep(0.1)
             if printfig Print2Disk( f, path, "Vall", it) end
         end
-        if mod(it, Noutsismo)==0 && visu==true
-         # Extract sismo data:
-         ksismo +=1 
-         arrival_time[:,ksismo] .= t
-         velocity_matrix.x[:,ksismo] .= V.v.x[:,end-1]
-         velocity_matrix.y[:,ksismo] .= V.v.y[:,end-1]
-         velocity_matrix.z[:,ksismo] .= V.v.z[:,end-1]
-
-         #velocity_matrix.x[:,ksismo] .= V.v.x[:,Int((Nc.y/2))+1]
-         #velocity_matrix.y[:,ksismo] .= V.v.y[:,Int((Nc.y/2))+1]
-         #velocity_matrix.z[:,ksismo] .= V.v.z[:,Int((Nc.y/2))+1]
-         
-
-         #velocity_matrix_c.x[:,ksismo] .= V.c.x[:,end-1]
-         #velocity_matrix_c.y[:,ksismo] .= V.c.y[:,end-1]
-         #velocity_matrix_c.z[:,ksismo] .= V.c.z[:,end-1]
-
+        # Extract sismo data
+        if mod(it, Noutsismo)==0
+            ksismo += 1
+            arrival_time[:,ksismo] .= t
+            velocity_matrix.x[:,ksismo] .= V.v.x[:,end-1]
+            velocity_matrix.y[:,ksismo] .= V.v.y[:,end-1]
+            velocity_matrix.z[:,ksismo] .= V.v.z[:,end-1]
         end
     end
 
-    valimx = max(abs(maximum(velocity_matrix.x)),abs(minimum(velocity_matrix.x)))
-    valimy = max(abs(maximum(velocity_matrix.y)),abs(minimum(velocity_matrix.y)))
-    valimz = max(abs(maximum(velocity_matrix.z)),abs(minimum(velocity_matrix.z)))
-
-     resol=200 
-     timevec = vec(arrival_time[1, 1:ksismo])
-             f = Figure(resolution = (l.x/l.y*resol*3, resol*4), fontsize=15)
-
-             ax1 = Axis(f[1, 1],  title = L" vx [m/s]", xlabel = L"$x$ [m]", ylabel = L"$t$ [s]")
-             hm = GLMakie.heatmap!(ax1, X.c.x, timevec, velocity_matrix.x, colormap = wave_colors,colorrange=(-3.e-5,3.e-5))
-        
-            ax2 = Axis(f[1, 2],  title = L" vy [m/s]", xlabel = L"$x$ [m]", ylabel = L"$t$ [s]")
-             hm = GLMakie.heatmap!(ax2,X.c.x, timevec,velocity_matrix.y, colormap = wave_colors,colorrange=(-3.e-5,3.e-5))
-
-            ax3 = Axis(f[1, 3], title = L" vz [m/s]", xlabel = L"$x$ [m]", ylabel = L"$t$ [s]")
-            hm = GLMakie.heatmap!(ax3, X.c.x, timevec, velocity_matrix.z, colormap = wave_colors,colorrange=(-3.e-5,3.e-5))
-        
-             GLMakie.Colorbar(f[1, 4], hm, label = "V [m/s]", width = 20, labelsize = 25, ticklabelsize = 14 )
-        #  # GLMakie.colgap!(f.layout, 20)
-         display(f)
+    timevec = vec(arrival_time[1,:])
+    if visu
+        resol = 200
+        f = Figure(resolution = (l.x/l.y*resol*3, resol*4), fontsize=15)
+        for (j, comp) in enumerate((:x,:y,:z))
+            ax = Axis(f[1,j], title = "v$comp [m/s]", xlabel = L"$x$ [m]", ylabel = L"$t$ [s]")
+            hm = GLMakie.heatmap!(ax, X.v.x, timevec, velocity_matrix[comp],
+                                 colormap=wave_colors,colorrange=(-3.e-5,3.e-5))
+            if j == 3
+                GLMakie.Colorbar(f[1,4], hm, label="V [m/s]", width=20, labelsize=25, ticklabelsize=14)
+            end
+        end
+        display(f)
+    end
+    return (; V, P, τ, signal, timevec, velocity_matrix, Δt)
 
 end
 
@@ -483,4 +454,8 @@ function Print2Disk( f, path, field, istep; res=4)
     save(path1*"$field"*@sprintf("%05d", istep)*".png", f, px_per_unit = res) 
 end
 
-MainSource()
+if abspath(PROGRAM_FILE) == @__FILE__
+    Source = "--sine" in ARGS ? :Sine : "--noise" in ARGS ? :Noise : :Ricker
+    VolRheo = "--kelvin-bulk" in ARGS ? :KelvinVE : :Elastic
+    MainSource(; Source, VolRheo)
+end

@@ -143,12 +143,12 @@ function MainSource()
 
     eta_s      = zeros(size(ηₘ.j))
     theta_s    = zeros(size(ηₘ.j))
-    eta_s     .= ηs(devj...)
-    theta_s   .= θs(devj...)
+    eta_s     .= ηs.(devj...)
+    theta_s   .= θs.(devj...)
     eta_b      = zeros(size(ηₖ.j))
     theta_b    = zeros(size(ηₖ.j))
-    eta_b     .= ηb(devj...)
-    theta_b   .= θb(devj...)
+    eta_b     .= ηb.(volj...)
+    theta_b   .= θb.(volj...)
 
     # Time loop
     @views @time for it=1:Nt

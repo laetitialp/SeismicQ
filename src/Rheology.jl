@@ -161,7 +161,7 @@ end
     ```
     Kelvin visco-elastic pressure update is 
     ```math    
-    p = (p - ηₖ ∇⋅v0) - (K Δt+ηₖ) ∇⋅v 
+    p = (p + ηₖ ∇⋅v0) - (K Δt+ηₖ) ∇⋅v
     ```
     with  
     ```math    
@@ -199,7 +199,7 @@ end
     ```
     Kelvin visco-elastic pressure update is 
     ```math    
-    p = (p - ηₖ ∇⋅v0) - (K Δt+ηₖ) ∇⋅v 
+    p = (p + ηₖ ∇⋅v0) - (K Δt+ηₖ) ∇⋅v
     ```
     with  
     ```math    
@@ -241,7 +241,7 @@ end
     ```
     Kelvin visco-elastic pressure update is 
     ```math    
-    p = (p - ηₖ ∇⋅v0) - (K Δt+ηₖ) ∇⋅v 
+    p = (p + ηₖ ∇⋅v0) - (K Δt+ηₖ) ∇⋅v
     ```
     with  
     ```math    
@@ -250,4 +250,26 @@ end
 """
 function θb(K,ηₖ,Δt)
     return 1.
+end
+
+#---------------------------------------------------#
+
+@doc raw"""
+    WaveTimeStep(ρ, K, G, ηₖ, Δx, Δy=Inf)
+
+Compute the time step limit for explicit wave propagation with Kelvin
+volumetric rheology on a uniform staggered grid. Use the elastic shear
+modulus as an upper bound when the shear stress relaxes.
+
+```math
+(c_P^2\Delta t^2+2\eta_k\Delta t/
+ho)
+(\Delta x^{-2}+\Delta y^{-2}) \le 1
+```
+"""
+function WaveTimeStep(ρ, K, G, ηₖ, Δx, Δy=Inf)
+    cₚ = sqrt((K+4/3*G)/ρ)
+    h  = inv(hypot(inv(Δx),inv(Δy)))
+    νₖ = ηₖ/ρ
+    return h/(hypot(cₚ,νₖ/h)+νₖ/h)
 end

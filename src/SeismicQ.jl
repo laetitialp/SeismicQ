@@ -8,6 +8,10 @@ export Sine, BandLimitedWhiteNoise
 include("Rheology.jl")
 export θs, χs, ηs, θb, χb, ηb
 
+include("Zener.jl")
+export zener_shear_coefficients, zener_bulk_coefficients
+export zener_shear_update, zener_bulk_update
+
 include("Spec.jl")
 export Getfreq, Spec, ComputeQgraph
 

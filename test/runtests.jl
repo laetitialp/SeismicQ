@@ -51,3 +51,5 @@ end
         @test ((cₚ*Δt)^2+2*ηₖ*Δt/ρ)*(inv(Δx)^2+inv(h)^2) ≈ 1.0
     end
 end
+
+include("test_zener.jl")

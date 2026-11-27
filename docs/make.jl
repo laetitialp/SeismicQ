@@ -10,6 +10,7 @@ makedocs(;
     pages=[
         "Home" => "index.md",
         "Kelvin bulk time-step limit" => "kelvin_time_step.md",
+        "Zener standard linear solid" => "zener.md",
         # "User Guide" => Any[
         #     "GeoUnit" => "man/geounit.md",
         #     "Nondimensionalization" => "man/nondimensionalize.md",
